@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import logging
+from collections.abc import Callable
 from datetime import datetime, timezone
 
 from nerve.agent.effort import METADATA_KEY as EFFORT_METADATA_KEY
@@ -16,6 +18,8 @@ from nerve.identity import (
     resolve_cause,
 )
 from nerve.session_origin import Origin
+
+logger = logging.getLogger(__name__)
 
 # Sources the sidebar treats as "system" (machine-driven); everything else is a conversation by exclusion, so a new source shows up in the feed by default.
 SYSTEM_SOURCES = ("cron", "hook")
@@ -50,6 +54,12 @@ def _session_event_params(
 
 class SessionStore:
     """Mixin providing session CRUD and lifecycle operations."""
+
+    # Called with the session id after :meth:`change_session_fields` changed
+    # a session's title, outside the transaction. The engine sets it to copy
+    # the title to the runtime (see ``AgentEngine._schedule_native_title``).
+    # It must return at once; an exception it raises is logged, never raised.
+    on_title_changed: Callable[[str], None] | None = None
 
     async def create_session(
         self,
@@ -651,6 +661,11 @@ class SessionStore:
                     _session_event_params(session_id, event_type, details, attribution),
                 )
                 written.append(event_type)
+        if "title_changed" in written and self.on_title_changed is not None:
+            try:
+                self.on_title_changed(session_id)
+            except Exception as e:  # noqa: BLE001 — the write is done; a hook never undoes it
+                logger.warning("Title hook for session %s failed: %s", session_id, e)
         return written
 
     async def set_session_effort(
@@ -779,6 +794,17 @@ class SessionStore:
                        updated_at = excluded.updated_at""",
                 (backend, native_thread_id, session_id),
             )
+
+    async def get_native_thread(self, backend: str, session_id: str) -> str | None:
+        """The *backend*-native thread bound to *session_id*, or ``None``
+        (see :meth:`bind_native_thread`)."""
+        async with self.db.execute(
+            "SELECT native_thread_id FROM session_native_threads "
+            "WHERE backend = ? AND session_id = ?",
+            (backend, session_id),
+        ) as cursor:
+            row = await cursor.fetchone()
+        return str(row[0]) if row else None
 
     async def get_session_for_native_thread(
         self, backend: str, native_thread_id: str,

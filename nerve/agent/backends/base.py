@@ -285,6 +285,16 @@ class AgentBackend(Protocol):
         """
         ...
 
+    def write_native_title(self, native_id: str, cwd: str, title: str) -> bool:
+        """Give the conversation *native_id* the name *title* where the
+        runtime's own tools show it, and return whether anything was written.
+
+        Optional: the engine skips a backend without it (``agent.native_titles``).
+        It must not start the runtime, and the model must never see the name.
+        May write files, so the engine calls it in a thread.
+        """
+        ...
+
     def excluded_tools(self) -> set[str]:
         """Nerve-registry tool names NOT to expose for this backend.
 

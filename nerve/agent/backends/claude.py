@@ -42,6 +42,8 @@ from claude_agent_sdk import (
     ToolResultBlock,
     ToolUseBlock,
     UserMessage,
+    get_session_info,
+    rename_session,
 )
 from claude_agent_sdk._errors import CLIConnectionError
 from claude_agent_sdk.types import (
@@ -165,6 +167,14 @@ def _long_project_dir_names(projects: str, encoded: str) -> list[str]:
 _COST_STATE_TYPE = "cost-state"
 _COST_STATE_MARK = b'"' + _COST_STATE_TYPE.encode() + b'"'
 _HISTORY_CHUNK = 1 << 20
+
+
+def _title_entry_size(native_id: str, title: str) -> int:
+    """Size in bytes of the entry that the SDK's ``rename_session`` appends
+    for *title* (already stripped): one ``custom-title`` line, as the CLI's
+    ``/rename`` writes it."""
+    entry = {"type": "custom-title", "customTitle": title, "sessionId": native_id}
+    return len((json.dumps(entry, separators=(",", ":")) + "\n").encode("utf-8"))
 
 
 def _saved_cost(line: bytes) -> float | None:
@@ -710,6 +720,40 @@ class ClaudeBackend:
                 "taken to start at zero", native_id[:12], e,
             )
             return 0.0
+
+    def write_native_title(self, native_id: str, cwd: str, title: str) -> bool:
+        """Name the conversation *native_id* *title* in its history file.
+
+        Claude Code keeps a conversation's name in its .jsonl as a
+        ``custom-title`` entry, the one ``/rename`` writes. Claude Code's
+        session list, the SDK's ``list_sessions`` and transcript viewers
+        show that name; without one they show the first prompt. The entry
+        is appended with the SDK's ``rename_session``: no CLI starts, and
+        the entry is not part of the conversation the model sees. A CLI
+        that has the conversation open takes the new name up (see the SDK's
+        note on concurrent writers).
+
+        Nothing is written when the name read from the file is *title*
+        already, or when the conversation has no history file here. The
+        file's modification time is put back when nothing else wrote to the
+        file in between, so that a rename does not make an old conversation
+        look recently used to tools that sort by that time.
+        """
+        title = title.strip()
+        if not title:
+            return False
+        path = self._history_file(native_id, cwd)
+        if path is None:
+            return False
+        info = get_session_info(native_id, directory=cwd)
+        if info is not None and info.custom_title == title:
+            return False
+        before = os.stat(path)
+        rename_session(native_id, title, directory=cwd)
+        after = os.stat(path)
+        if after.st_size == before.st_size + _title_entry_size(native_id, title):
+            os.utime(path, ns=(before.st_atime_ns, before.st_mtime_ns))
+        return True
 
     # -- client construction ------------------------------------------- #
 

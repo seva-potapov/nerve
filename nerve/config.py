@@ -1205,6 +1205,10 @@ class AgentConfig:
     cron_model: str = DEFAULT_CRON_MODEL
     title_model: str = DEFAULT_TITLE_MODEL  # Session title generation
     outcome_titles: bool = True  # Retitle a session from what its first answer did
+    # Write each session's title where the runtime's own tools show it: for
+    # Claude, a custom-title entry in the CLI's history file (what /rename
+    # writes), read by Claude Code's session list and transcript viewers.
+    native_titles: bool = True
     # Model-alias remapping for the Claude CLI subprocess: alias → model ID,
     # emitted as ANTHROPIC_DEFAULT_<ALIAS>_MODEL env vars so short aliases
     # ("opus" in Agent/Workflow tool calls, skill frontmatter, cron model
@@ -1345,6 +1349,7 @@ class AgentConfig:
             cron_model=d.get("cron_model", DEFAULT_CRON_MODEL),
             title_model=d.get("title_model", DEFAULT_TITLE_MODEL),
             outcome_titles=d.get("outcome_titles", True),
+            native_titles=d.get("native_titles", True),
             model_aliases={
                 str(k): str(v or "")
                 for k, v in (d.get("model_aliases") or {}).items()

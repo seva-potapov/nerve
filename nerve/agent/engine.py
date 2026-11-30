@@ -459,6 +459,10 @@ class AgentEngine:
 
         self._config = config
         self.db = db
+        # A changed title reaches the runtime's own session list too
+        # (agent.native_titles).
+        if db is not None:
+            db.on_title_changed = self._schedule_native_title
         # ``default_cwd`` is seeded once and never re-seeded: it comes from
         # ``workspace``, which the skill manager, the tool context and the memory
         # bridges also captured at construction, so following a reload here alone
@@ -482,6 +486,9 @@ class AgentEngine:
         # refs too; cancelled in shutdown().
         self._plan_summary_tasks: set[asyncio.Task] = set()
         self._title_tasks: set[asyncio.Task] = set()
+        # Serializes _write_native_title, so two quick renames of one
+        # session can't race on its history file.
+        self._native_title_lock = asyncio.Lock()
         # Sessions whose answer to the first message gets an outcome title when it ends.
         self._titles_due: set[str] = set()
         self._session_locks: dict[str, asyncio.Lock] = {}
@@ -4258,6 +4265,8 @@ class AgentEngine:
             await self.db.bind_native_thread(
                 backend.name, st.sdk_session_id, session_id,
             )
+            # A new or resumed conversation gets the session's title.
+            self._schedule_native_title(session_id)
             if st.native_id_from_result and session_id in self._fork_sources:
                 # The runtime finished a turn in the fork's own conversation:
                 # from now on the fork resumes it.
@@ -6042,6 +6051,45 @@ class AgentEngine:
         task = asyncio.create_task(self._apply_outcome_title(session_id))
         self._title_tasks.add(task)
         task.add_done_callback(self._title_tasks.discard)
+
+    def _schedule_native_title(self, session_id: str) -> None:
+        """Copy the session's title to its runtime conversation, in the
+        background (``agent.native_titles``).
+
+        Runs after each turn, so a new or resumed conversation gets the
+        title, and whenever the title changes (``db.on_title_changed``).
+        """
+        # getattr: engines that tests build without __init__ carry a stub config.
+        if not getattr(self.config.agent, "native_titles", False):
+            return
+        try:
+            task = asyncio.create_task(self._write_native_title(session_id))
+        except RuntimeError:  # no running loop: nothing to run the write on
+            return
+        self._title_tasks.add(task)
+        task.add_done_callback(self._title_tasks.discard)
+
+    async def _write_native_title(self, session_id: str) -> None:
+        async with self._native_title_lock:
+            try:
+                session = await self.db.get_session(session_id)
+                title = ((session or {}).get("title") or "").strip()
+                if not session or not title:
+                    return
+                name = session.get("backend") or "claude"
+                write = getattr(self._backends.get(name), "write_native_title", None)
+                if write is None:
+                    return
+                native_id = await self.db.get_native_thread(name, session_id)
+                if not native_id:
+                    return
+                cwd = str(session.get("cwd") or self.config.workspace)
+                await asyncio.to_thread(write, native_id, cwd, title)
+            except Exception as e:  # noqa: BLE001 — a name never breaks a session
+                logger.warning(
+                    "Could not give session %s's conversation its title: %s",
+                    session_id, e,
+                )
 
     async def _apply_outcome_title(self, session_id: str) -> None:
         # Parked on background work: the turn that settles it retitles. Runs
