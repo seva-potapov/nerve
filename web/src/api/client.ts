@@ -10,7 +10,10 @@ import type {
 import type { PullRequestResult } from '../types/github';
 import type { McpAppResource, McpAppTool, McpAppsConfig, McpCallToolResult } from '../types/mcpApps';
 import type { NotificationSettingValues, NotificationSettings, NotificationTestResult } from './settings';
-import type { PushDevice, PushDevices, PushSubscriptionBody } from './push';
+import {
+  gatewayDeletePushDevice, gatewayPushDevices, gatewaySavePushDevice,
+  type PushDevice, type PushDevices, type PushSubscriptionBody,
+} from './push';
 
 const API_BASE = '/api';
 
@@ -1376,12 +1379,18 @@ export const api = {
   testSettingsNotifications: () =>
     request<NotificationTestResult>('/settings/notifications/test', { method: 'POST', body: '{}' }),
 
-  // Web Push: the browsers of the signed-in person.
-  pushDevices: () => request<PushDevices>('/push/subscriptions'),
-  savePushDevice: (body: PushSubscriptionBody) =>
-    request<PushDevice>('/push/subscriptions', { method: 'POST', body: JSON.stringify(body) }),
-  deletePushDevice: (id: number) =>
-    request<{ deleted: boolean }>(`/push/subscriptions/${id}`, { method: 'DELETE' }),
+  // Web Push: the browsers of the signed-in person. In hosted mode the
+  // platform delivers Web Push and the gateway keeps the browsers.
+  pushDevices: (): Promise<PushDevices> => (isHosted()
+    ? gatewayPushDevices()
+    : request<PushDevices>('/push/subscriptions')),
+  savePushDevice: (body: PushSubscriptionBody): Promise<PushDevice> => (isHosted()
+    ? gatewaySavePushDevice(body)
+    : request<PushDevice>('/push/subscriptions', { method: 'POST', body: JSON.stringify(body) })),
+  deletePushDevice: async (id: number | string): Promise<void> => {
+    if (isHosted()) return gatewayDeletePushDevice(id);
+    await request<{ deleted: boolean }>(`/push/subscriptions/${id}`, { method: 'DELETE' });
+  },
 
   restartSystem: () =>
     request<RestartResponse>('/system/restart', { method: 'POST', body: '{}' }),
@@ -1523,7 +1532,7 @@ export const api = {
   deleteSession: (id: string) =>
     request<any>(`/sessions/${id}`, { method: 'DELETE' }),
   /** `effort: null` puts the chat back on the server's default effort. */
-  updateSession: (id: string, data: { title?: string; starred?: boolean; model?: string; parent_session_id?: string | null; codex_daybreak?: boolean; effort?: string | null }) =>
+  updateSession: (id: string, data: { title?: string; starred?: boolean; model?: string; parent_session_id?: string | null; codex_daybreak?: boolean; effort?: string | null; langfuse_trace?: boolean }) =>
     request<any>(`/sessions/${id}`, { method: 'PATCH', body: JSON.stringify(data) }),
   regenerateSessionTitle: (id: string) =>
     request<{ title: string }>(`/sessions/${id}/regenerate-title`, { method: 'POST' }),
@@ -1869,6 +1878,11 @@ export const api = {
         auth_ok: boolean;
         last_flush_at: string | null;
         usage_rewriter: boolean;
+        /** `all`: every session is traced; `opt_in`: only sessions whose switch is on. */
+        mode?: 'all' | 'opt_in';
+        traced_sessions?: number;
+        spans_sent?: number;
+        spans_dropped?: number;
       };
     }>('/observability/status'),
 

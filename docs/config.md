@@ -242,7 +242,7 @@ A reload is always explicit. Two things cause one:
 | Cron jobs (`config/cron/*.yaml`) | ✅ |
 | Custom cron gate plugins (new, edited *and* deleted `.py` files) | ✅ the registry is rebuilt from the directory |
 | Cron file locations (`cron.jobs_file`, `system_file`, `gate_plugins_dir`) | ✅ re-read from the new config |
-| Cron sources: `sync.telegram`, `.gmail`, `.github`, `.github_events`, `.github_repos`, `.message_ttl_days`, and each source's `schedule` | ✅ runners are rebuilt and rescheduled, all or nothing: a `schedule` the scheduler will not take refuses the source reload with the running sources on their old triggers, and reports the error rather than `ok`. In hosted mode the GitHub filters, `pr_watch`, `inbox` and the repository watch (`sync.github_repos`) are published to the gateway again. **`sync.codex` and `sync.github.mode` are not among these**; see the restart table |
+| Cron sources: `sync.telegram`, `.gmail`, `.github`, `.github_events`, `.github_repos`, `.message_ttl_days`, and each source's `schedule` | ✅ runners are rebuilt and rescheduled, all or nothing: a `schedule` the scheduler will not take refuses the source reload with the running sources on their old triggers, and reports the error rather than `ok`. In hosted mode the GitHub filters, `pr_watch`, `thread_items`, `inbox` and the repository watch (`sync.github_repos`) are published to the gateway again. **`sync.codex` and `sync.github.mode` are not among these**; see the restart table |
 | `cron.delivery_debounce_seconds`, `cron.delivery_min_interval_seconds` | ✅ read for each delivery |
 | MCP servers (`mcp_servers`) | ✅ new sessions get the new set |
 | Skills (`skills/`, and the platform skills in `skills/` in the config directory) | ✅ re-scanned |
@@ -293,13 +293,13 @@ reload cannot inspect, and are documented here only.
 | `anthropic_base_url` | memU builds its model clients once at startup. New sessions and the other direct calls would follow a reload and memory would not, so they would use different endpoints |
 | `codex.home_dir` | half-hot, which is why it is here: new sessions are handed the new `CODEX_HOME`, but the directory is only created when the backend is built, so nothing creates the new one. Change it and restart, rather than leaving sessions pointed somewhere that may not exist |
 | `sync.codex.*` (`enabled`, every `origins[*]` field, `store_encrypted_reasoning`, `workspace_filter.*`) | Codex thread sync is a **different service** from the cron sources above, built once at startup with one polling worker per origin. Adding or editing an origin and reloading reports `ok` and ingests nothing |
-| `langfuse.*` | set up before the engine: the Langfuse client is built once with the keys, host and redaction patterns, and keeps them for the life of the process |
+| `langfuse.*` | set up before the engine: the Langfuse client is built once with the keys, host, redaction patterns and session mode (`langfuse.sessions`), and keeps them for the life of the process. A session's own tracing switch (with `sessions: opt_in`) is not config: on applies from the session's next turn, off at once; see [docs/observability.md](observability.md#tracing-chosen-sessions-sessions-opt_in) |
 | `telegram.enabled`, `.bot_token`, `.allowed_users` | the bot was built with that token, and the allow-list was copied into a set when it was built. Notification *delivery* does follow a reload, so after changing `allowed_users` the two can disagree until a restart. `dm_policy` and `stream_mode` are read per update and do follow a reload (see the table above) |
 | `mcp_endpoint.*` | fixed when the app was created |
 | `mcp_apps.*` | whether the gateway answers for the sandbox document, and whether the documents of its web UI refuse every frame, is settled once at startup. Until a restart, turning the feature on shows no view. Turning it off does take effect at once: new sessions are no longer told to host, and the web UI is told that the feature is off; the sandbox document itself stays answered until the restart, which harms nothing (it is static and holds nothing). See [MCP Apps](#mcp-apps) |
 | `mcp_gateway_url` | the catalog reader is built at startup. See [MCP servers in external mode](#mcp-servers-in-external-mode) |
 | `slack.mode`, `channels.hosted.*` | the hosted channels, the email channel included, their stream endpoint, and their token verifier are built at startup. A reload reads the file that `gateway_jwks_file` names again, but not a changed path. Changing `mode` to `socket` reports a Slack reload error until a restart, because the hosted channel still holds the `slack` name. Changing it to `hosted` stops the Socket Mode connection at once, and the stream endpoint opens after a restart |
-| `sync.github.mode` | the GitHub sources (`github` and the repository watch, `github_repos`), and in hosted mode the stream endpoint and the consumers of the gateway's records, are chosen at startup. Until a restart the sources keep the mode they started with, and so does the `github_pr_activity` gate. The filters, `pr_watch`, `inbox` and `sync.github_repos` do follow a reload: in hosted mode the reload publishes them to the gateway again. To go back to `poll`, set `enabled: false` (and `sync.github_repos.enabled: false`) and reload first (see [sources.md](sources.md#hosted-github-source)) |
+| `sync.github.mode` | the GitHub sources (`github` and the repository watch, `github_repos`), and in hosted mode the stream endpoint and the consumers of the gateway's records, are chosen at startup. Until a restart the sources keep the mode they started with, and so does the `github_pr_activity` gate. The filters, `pr_watch`, `thread_items`, `inbox` and `sync.github_repos` do follow a reload: in hosted mode the reload publishes them to the gateway again. To go back to `poll`, set `enabled: false` (and `sync.github_repos.enabled: false`) and reload first (see [sources.md](sources.md#hosted-github-source)) |
 | `auth.jwt_secret` | pinned at startup for every consumer, web gateway and MCP endpoint alike. A reload that changes or removes it is reported and changes nothing live: removing the key must not reopen the instance, and rotating it must not swap the key under live sessions half-way. The next restart applies it (with the key removed, the secret generated into `nerve.db` takes over) |
 | `workflows.enabled`, `workflows.review_loop.enabled` | each service is created at startup and only when its flag is on. Turning one **off** does not stop the service already running, and turning it **on** creates nothing for a reload to reach |
 | `workflows.poll_interval_seconds`, `workflows.review_loop.reconcile_interval_seconds` | both loops were handed their interval when they started. Everything else under `workflows.*` is read per use (see the table above) |
@@ -1034,9 +1034,9 @@ agent:
   cron_backend: null       # null → backend; new cron/hook sessions only
 
 codex:                     # active when a codex backend is selected
-  bin_path: codex          # tested: >= 0.153.1 and < 0.172.0
+  bin_path: codex          # tested: >= 0.153.1 and < 0.173.0
   min_version: 0.153.1
-  max_version: 0.172.0
+  max_version: 0.173.0
   home_dir: ~/.nerve/codex # isolated CODEX_HOME (auth, config, sessions)
   model: gpt-5.6-sol
   cron_model: null         # null → model
@@ -1074,6 +1074,13 @@ does not name it. Every model in the list is also accepted as a session
 model. Unset: the newest model of each tier; the catalog serves GPT-6.2
 only to codex-cli 0.166.0 or newer. `[]`: only `codex.model`.
 `nerve codex doctor` lists the catalog models that the list does not name.
+
+The catalog depends on the CLI version, and the catalog of an older CLI can
+be without the models of `codex.models`. `nerve upgrade` does not update the
+Codex CLI. When the CLI is older than the version that Nerve is tested with
+(0.172.0, below `codex.max_version`), the gateway log, `nerve doctor` and
+`nerve codex doctor` show a warning, and the Codex preflight returns it as
+`version_warning`.
 
 `codex.ultracode.dashboard` exposes run journals in Nerve's authenticated UI.
 It does not start Ultracode's detached dashboard process. Keep
@@ -1816,6 +1823,12 @@ When the control plane sets no notification channel, the gateway refuses the
 card, and Nerve logs one INFO line for each card. Any other failure logs one
 warning.
 
+In external mode the gateway can also advertise a connection of the provider
+`platform` with the `platform_notify` operation. The platform delivers Web
+Push for the agent, and Nerve hands each notification over on that
+connection (see [Web Push](#web-push)). This connection serves no chat
+channel and does not change the choice of the `notify` connection.
+
 A button press answers the notification only in the conversation where it
 was delivered, and the card then shows the answer without buttons. A press
 that answers nothing, for example a second press, gets a short notice and
@@ -2289,9 +2302,12 @@ to the session in the web UI.
 The fan-out also sends each item as a push notification (channel `webpush`)
 to the browsers where a person turned push on. `notifications.channels` does
 not list it, and `notifications.levels.webpush: important` limits all
-browsers. The instance must reach the push services of the browsers; on Nerve
-Cloud that works only for agents in open internet mode. How push works, the
-VAPID key and the hosts: [web-ui.md](web-ui.md#push-notifications).
+browsers. In local mode the instance must reach the push services of the
+browsers. In external mode (`NERVE_AUTH_MODE=external`) the platform delivers
+Web Push: the instance needs no key, no subscription routes and no access to
+a push service, and hands each item over on a [hosted channel](#hosted-mode)
+connection (see [api.md](api.md#web-push)). How push works, the VAPID key and
+the hosts: [web-ui.md](web-ui.md#push-notifications).
 
 ## Quiet Hours
 
@@ -2396,6 +2412,7 @@ the channel transport, matching messages are written to a local buffer.
 | `sync.github.schedule` | cron | `*/15 * * * *` | Fetch frequency; in hosted mode the fallback cadence of the drain |
 | `sync.github.mode` | string | `poll` | `poll`: fetch notifications here with the gh CLI. `hosted`: the channel gateway polls GitHub, applies the guardrails, and streams the records (needs the `channels.hosted` settings, see [Hosted mode](#hosted-mode)). An unknown value falls back to `poll` with a warning. Restart-only. See [sources.md](sources.md#hosted-github-source) |
 | `sync.github.pr_watch` | bool | `true` | Hosted mode: also deliver a `github_pr_activity` record whenever one of the agent's own open pull requests changes. Its `reason` is always `author`, and only `allow_repos` and `deny_repos` apply to it (see [sources.md](sources.md#github-pull-request-activity-records)) |
+| `sync.github.thread_items` | bool | `true` | Hosted mode: take one `github_thread_item` record for each comment, review and description of a thread, where the gateway offers them. `false` keeps the one record per thread. The repository and actor lists apply to each item here, the reason lists at the gateway (see [sources.md](sources.md#hosted-github-source)). Follows a reload |
 | `sync.github.inbox` | string | `participating` | Which notification threads are listed, in both modes. `participating`: only the threads the account takes part in (GitHub's `participating=true`). `all`: the account's whole GitHub inbox as its watch settings produce it, adding `subscribed` threads of watched repositories (new issues and pull requests), `ci_activity` and `security_alert`; pick within it with the reason guardrails. Case does not matter; any other value refuses to load. Follows a reload. In hosted mode the gateway must support it. See [sources.md](sources.md#watched-repositories-inbox-all) |
 
 **GitHub Repos-specific** (repositories the agent follows without taking part
@@ -2409,10 +2426,11 @@ reload:
 | `sync.github_repos.enabled` | bool | `false` | Enable the repository watch. In hosted mode Nerve publishes it to the gateway only while it is on and `repos` lists a repository |
 | `sync.github_repos.schedule` | cron | `*/15 * * * *` | Poll frequency; in hosted mode the fallback cadence of the drain, which also runs on every delivery |
 | `sync.github_repos.repos` | list | `[]` | `owner/repo` names as GitHub writes them, each once (case does not matter), at most 50. While the watch is on, a name GitHub would not take, a repository named twice, or more than 50 refuses to load; while it is off, a warning names them. Empty = nothing is watched. Nothing older than a day is backfilled: a check more than a day after the last one (a daily schedule, an outage, the watch switched off for longer) reports the last day's items, with an hour of grace; in hosted mode, switching the watch off and on starts fresh |
-| `sync.github_repos.types` | list | `[pull_request, issue]` | What is reported: `pull_request`, `issue`, `release`. Case does not matter; an unknown type or an empty list refuses to load |
+| `sync.github_repos.types` | list | `[pull_request, issue]` | What is reported: `pull_request`, `issue`, `release`, `commit` (the new commits on a branch, one record per branch). Case does not matter; an unknown type or an empty list refuses to load. In hosted mode, name `commit` only once the gateway knows the type (see [sources.md](sources.md#hosted-repository-watch)) |
+| `sync.github_repos.branches` | map | `{}` | With the `commit` type: the branches whose new commits are reported, as `owner/repo: [branch, …]` for a repository of `repos`, at most 8 each; a repository without an entry reports its default branch. An entry is a branch's name, not a ref (`main`, not `refs/heads/main`), and a name that YAML reads as something else goes in quotes (`"1.10"`). While the watch is on, a value that is not such a map (`branches: [main]`, `branches: []`), a branch that is not a string, a branch name the watch cannot follow, a branch named twice, more than 8, or a repository that `repos` does not list refuses to load (see [sources.md](sources.md#new-commits-on-a-branch)). Without the `commit` type the setting is not read, and a value there is ignored with a warning |
 | `sync.github_repos.include_bots` | bool | `false` | Also report the pull requests and issues that a GitHub App or an account whose login ends in `[bot]` opened. A release is reported whoever published it (release automation such as `github-actions[bot]` is the normal case) |
 | `sync.github_repos.include_drafts` | bool | `true` | `false`: a draft pull request is reported when it is marked ready for review (event `ready`), not when it is opened |
-| `sync.github_repos.updates` | bool | `false` | Also report a new head commit, ready for review, and the merge or close of each pull request the watch reported |
+| `sync.github_repos.updates` | bool | `false` | Also report a new head commit, ready for review, and the merge or close of each pull request the watch reported. One that is closed without a merge is followed again when it is reopened within 30 days of its close, and the reopening is reported (event `reopened`). A job or a prompt that decides by `event` needs a rule for `reopened`, and the ID of a `closed` record ends in the time of the close (see [sources.md](sources.md#closed-and-reopened-pull-requests)) |
 | `sync.github_repos.deny_authors` | list | `[]` | Case-insensitive globs on the author's login, with the rules of the actor guardrail (a pattern that ends in `[bot]` names a GitHub App); what they match is never reported, releases included |
 
 `cron.delivery_debounce_seconds` (int, default `60`) spaces the job runs that a
