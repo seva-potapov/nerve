@@ -1414,8 +1414,8 @@ Response: {
 ```
 
 #### `GET /api/commands/{name}/text`
-The answer of `/status`, `/cost` or `/diag` as text, the same text the
-Telegram bot sends; the web composer shows it in a dialog. Query:
+The answer of `/status`, `/cost`, `/diag` or `/langfuse` (without an
+argument) as text, the same text the Telegram bot sends; the web composer shows it in a dialog. Query:
 `session_id` (the chat; not needed for `/diag` or a `/cost` period) and
 `args` (`today`, `week` or `month` for `/cost`). `404` for another command
 or an unknown session, `400` for an unknown period.

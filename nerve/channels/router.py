@@ -753,6 +753,10 @@ class ChannelRouter:
         """``/cost``: one session's spend."""
         return await command_data.cost_info(self.engine, session_id)
 
+    async def langfuse_info(self, session_id: str) -> dict[str, Any] | None:
+        """``/langfuse``: whether Langfuse traces the session."""
+        return await command_data.langfuse_info(self.engine, session_id)
+
     async def period_cost_info(self, period: str, tz: str | None = None) -> dict[str, Any]:
         """``/cost today|week|month``: every session's spend. Raises
         ``ValueError`` for an unknown period."""

@@ -36,6 +36,19 @@ export interface CommandContext {
   modelLocked: string | null;
 }
 
+/**
+ * The answers of `/langfuse on|off` that the client gives itself, in the words
+ * of the server's (`nerve/channels/command_text.py`), which Telegram sends.
+ */
+export const LANGFUSE_TEXT = {
+  usage: 'Use /langfuse, /langfuse on or /langfuse off.',
+  disabled: 'Langfuse is not enabled on this Nerve: it has no keys, or the host refused them.',
+  codex: 'Langfuse traces Claude sessions only; this is a Codex chat.',
+  everySession: 'Langfuse traces every session here (langfuse.sessions: all), so there is no switch to turn.',
+  on: 'Langfuse tracing is on for this session, from its next turn.',
+  off: 'Langfuse tracing is off for this session: spans that end from now on are dropped.',
+};
+
 /** The server's message for a failed request, or the fallback. */
 export function errorText(e: unknown, fallback: string): string {
   const message = apiErrorDetail(e)?.message;
@@ -262,6 +275,45 @@ export async function runSlashCommand(command: SlashCommand, args: string, ctx: 
       } catch (e) {
         fail(errorText(e, `/${command.name} failed.`));
       }
+      return;
+    }
+
+    case 'langfuse': {
+      const wanted = args.trim().toLowerCase();
+      if (wanted && wanted !== 'on' && wanted !== 'off') return fail(LANGFUSE_TEXT.usage);
+      if (isNew) return fail('Send a message first: a new chat is not traced until then.');
+      if (!wanted) {
+        try {
+          const { text } = await api.getCommandText('langfuse', sessionId);
+          useUIStore.getState().showCommandOutput('/langfuse', text);
+        } catch (e) {
+          fail(errorText(e, '/langfuse failed.'));
+        }
+        return;
+      }
+      let status: Awaited<ReturnType<typeof api.getObservabilityStatus>>['langfuse'];
+      try {
+        status = (await api.getObservabilityStatus()).langfuse;
+      } catch (e) {
+        return fail(errorText(e, 'Could not read the Langfuse status.'));
+      }
+      if (!status.enabled) return fail(LANGFUSE_TEXT.disabled);
+      if (status.mode !== 'opt_in') {
+        ctx.report({ tone: 'info', text: LANGFUSE_TEXT.everySession });
+        return;
+      }
+      if (row?.backend === 'codex') return fail(LANGFUSE_TEXT.codex);
+      const enabled = wanted === 'on';
+      if (row && (row.langfuse_trace === true) === enabled) {
+        ctx.report({ tone: 'info', text: enabled ? 'Already on.' : 'Already off.' });
+        return;
+      }
+      // The store PATCHes the switch and keeps the header's switch in step;
+      // a refusal also shows as an error line in the chat.
+      if (!(await store.setSessionLangfuseTrace(sessionId, enabled))) {
+        return fail('Could not change Langfuse tracing.');
+      }
+      ctx.report({ tone: 'success', text: enabled ? LANGFUSE_TEXT.on : LANGFUSE_TEXT.off });
       return;
     }
 

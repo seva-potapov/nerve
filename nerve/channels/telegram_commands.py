@@ -1,7 +1,7 @@
 """Telegram's handlers for the chat commands added with ``/status``:
 ``/status``, ``/cost``, ``/diag``, ``/btw``, ``/rename``, ``/fork``,
-``/retry``, ``/model``, ``/effort``, ``/ps``, ``/files``, ``/file`` and
-``/transcript`` (see :mod:`nerve.commands`).
+``/retry``, ``/model``, ``/effort``, ``/langfuse``, ``/ps``, ``/files``,
+``/file`` and ``/transcript`` (see :mod:`nerve.commands`).
 
 A mixin of :class:`~nerve.channels.telegram.TelegramChannel`: the handlers
 use its addressing (a topic is a session of its own), its delivery path and
@@ -25,11 +25,14 @@ from nerve.agent.effort import EFFORT_LEVELS, normalize_effort
 from nerve.agent.side_question import SideQuestionError
 from nerve.channels.command_data import PERIODS, CommandRefused
 from nerve.channels.command_text import (
+    LANGFUSE_USAGE,
     cost_text,
     diag_text,
     files_text,
     format_bytes,
     format_usd,
+    langfuse_switch_text,
+    langfuse_text,
     period_cost_text,
     ps_text,
     status_text,
@@ -592,6 +595,43 @@ class TelegramCommandsMixin:
             await update.message.reply_text("Already at that effort.")
             return
         await update.message.reply_text(await self._set_effort(session_id, level))
+
+    # ------------------------------------------------------------------ #
+    #  /langfuse                                                          #
+    # ------------------------------------------------------------------ #
+
+    async def _handle_langfuse(self, update: Any, context: Any) -> None:
+        """Handle /langfuse [on|off] — say whether Langfuse traces this
+        session, or turn its switch (``langfuse.sessions: opt_in``). In a
+        topic it is the topic's session. On applies from the session's next
+        turn, off at once, also during a turn."""
+        self._touch()
+        if not self._is_authorized(update.effective_user.id):
+            return
+        query = _command_text(update.message).lower()
+        if query not in ("", "on", "off"):
+            await update.message.reply_text(LANGFUSE_USAGE)
+            return
+        session_id = await self._command_session(update)
+        if not session_id:
+            return
+        info = await self.router.langfuse_info(session_id)
+        if info is None:
+            await update.message.reply_text("No active session.")
+            return
+        if not query or not info["enabled"] or info["codex"] or info["mode"] != "opt_in":
+            await update.message.reply_text(langfuse_text(info))
+            return
+        enabled = query == "on"
+        if info["traced"] == enabled:
+            await update.message.reply_text("Already on." if enabled else "Already off.")
+            return
+        try:
+            await self.router.update_session(session_id, {"langfuse_trace": enabled})
+        except CommandRefused as e:
+            await update.message.reply_text(str(e))
+            return
+        await update.message.reply_text(langfuse_switch_text(enabled))
 
     # ------------------------------------------------------------------ #
     #  /ps                                                                #

@@ -1,5 +1,5 @@
 """The data behind the chat commands ``/status``, ``/cost``, ``/diag``,
-``/files`` and ``/ps``.
+``/files``, ``/ps`` and ``/langfuse``.
 
 Each function reads the engine and its database and returns the dict that
 :mod:`nerve.channels.command_text` turns into the answer. Telegram calls them
@@ -9,11 +9,13 @@ through ``GET /api/commands/{name}/text``, so both say the same thing.
 
 from __future__ import annotations
 
+import json
 import logging
 import os
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
+from urllib.parse import quote
 from zoneinfo import ZoneInfo
 
 from nerve.agent.agents.model import LIVE_STATUSES
@@ -93,6 +95,35 @@ async def status_info(engine: AgentEngine, session_id: str) -> dict[str, Any] | 
         "turns": int(totals.get("turns") or 0),
         "created_at": session.get("created_at"),
         "last_activity_at": session.get("updated_at"),
+    }
+
+
+async def langfuse_info(engine: AgentEngine, session_id: str) -> dict[str, Any] | None:
+    """``/langfuse``: whether Langfuse traces the session. ``enabled`` and
+    ``mode`` are the Langfuse status (``langfuse.sessions``), ``traced`` the
+    session's switch, ``url`` the session's page in Langfuse when the project
+    is known. None: no such session."""
+    from nerve.observability import langfuse as lf
+
+    session = await engine.db.get_session(session_id)
+    if not session:
+        return None
+    try:
+        metadata = json.loads(session.get("metadata") or "{}")
+    except (TypeError, ValueError):
+        metadata = {}
+    status = lf.get_status()
+    host, project = status.get("host"), status.get("project_id")
+    return {
+        "session_id": session_id,
+        "enabled": bool(status.get("enabled")),
+        "mode": status.get("mode") or lf.SESSIONS_ALL,
+        "codex": session.get("backend") == "codex",
+        "traced": isinstance(metadata, dict) and metadata.get(lf.TRACE_METADATA_KEY) is True,
+        "url": (
+            f"{host.rstrip('/')}/project/{quote(str(project), safe='')}"
+            f"/sessions/{quote(session_id, safe='')}"
+        ) if host and project else None,
     }
 
 

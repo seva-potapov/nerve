@@ -190,7 +190,10 @@ and memU calls.
 Turn tracing on or off for a session:
 
 - with the **Langfuse** switch in the chat header (shown with
-  `sessions: opt_in` only), or
+  `sessions: opt_in` only),
+- with `/langfuse on` or `/langfuse off` in the web chat or on Telegram
+  (in a topic, it is the topic's session; `/langfuse` alone says whether
+  the session is traced), or
 - with `PATCH /api/sessions/{id}` and `{"langfuse_trace": true}` or
   `{"langfuse_trace": false}`. A Codex chat has no switch: the request
   gets 400.

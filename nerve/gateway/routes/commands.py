@@ -11,7 +11,13 @@ from fastapi import APIRouter, Body, Depends, HTTPException
 from nerve.agent.side_question import MAX_MESSAGES as SIDE_MAX_MESSAGES
 from nerve.agent.side_question import SideQuestionError, ask_side_question
 from nerve.channels import command_data
-from nerve.channels.command_text import cost_text, diag_text, period_cost_text, status_text
+from nerve.channels.command_text import (
+    cost_text,
+    diag_text,
+    langfuse_text,
+    period_cost_text,
+    status_text,
+)
 from nerve.commands import commands_for
 from nerve.config import get_config
 from nerve.gateway.auth import require_auth
@@ -33,7 +39,7 @@ async def list_commands(surface: str = "web", actor: Actor = Depends(require_aut
 
 
 # The commands whose answer is text the server builds (the rest run in the client).
-TEXT_COMMANDS = ("status", "cost", "diag")
+TEXT_COMMANDS = ("status", "cost", "diag", "langfuse")
 
 
 @router.get("/api/commands/{name}/text")
@@ -41,10 +47,10 @@ async def command_text(
     name: str, session_id: str = "", args: str = "",
     actor: Actor = Depends(require_auth),
 ):
-    """The answer of ``/status``, ``/cost [today|week|month]`` or ``/diag``
-    as text, the same as on Telegram. ``session_id`` names the chat (not
-    needed for ``/diag`` and ``/cost <period>``). 404: unknown command or
-    session; 400: a bad period."""
+    """The answer of ``/status``, ``/cost [today|week|month]``, ``/diag``
+    or ``/langfuse`` (without an argument) as text, the same as on Telegram.
+    ``session_id`` names the chat (not needed for ``/diag`` and
+    ``/cost <period>``). 404: unknown command or session; 400: a bad period."""
     if name not in TEXT_COMMANDS:
         raise HTTPException(status_code=404, detail=f"/{name} has no text answer")
     engine = get_deps().engine
@@ -59,6 +65,11 @@ async def command_text(
                 detail=f"Unknown period \"{period}\". Use today, week or month.",
             )
         return {"text": period_cost_text(await command_data.period_cost_info(engine, period, tz))}
+    if name == "langfuse":
+        info = await command_data.langfuse_info(engine, session_id) if session_id else None
+        if info is None:
+            raise HTTPException(status_code=404, detail="Session not found")
+        return {"text": langfuse_text(info)}
     info = (
         await command_data.status_info(engine, session_id) if name == "status"
         else await command_data.cost_info(engine, session_id)

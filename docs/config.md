@@ -1563,6 +1563,7 @@ costs only the menu.
 | `/retry` | Send your last message in this session again (its text; attachments aren't sent again). Refused while a turn runs |
 | `/model [name]` | Without a name, the session's backend's models as buttons; with one (an id, the id without `claude-`, or the unique start of either), switch to it from the next turn. Refused while background agents run, as in the web UI |
 | `/effort [level]` | Without a level, the levels the model takes as buttons, and Default; with one, set it from the next turn. Refused while background agents run |
+| `/langfuse [on\|off]` | Whether Langfuse traces the session (in a topic, the topic's session), with a link to its traces; `on` or `off` turns its switch with `langfuse.sessions: opt_in`: on applies from the session's next turn, off at once, also during a turn. See [docs/observability.md](observability.md#tracing-chosen-sessions-sessions-opt_in) |
 | `/ps` | The session's running agents and processes, each with a stop button (TERM, then KILL), and Refresh |
 | `/files` | The files the session wrote with Write, Edit or NotebookEdit, newest first; a button sends one (up to 50 MB). Files a shell command wrote are not listed |
 | `/file [path]` | Send a workspace file, or list a folder (the workspace root without a path) with a button per entry. Paths outside the workspace, and paths `files.exclude` hides, are refused |

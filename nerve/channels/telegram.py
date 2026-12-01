@@ -1446,6 +1446,9 @@ class TelegramChannel(TelegramCommandsMixin, BaseChannel):
             "effort", self._source_routed_command(self._handle_effort),
         ))
         app.add_handler(CommandHandler(
+            "langfuse", self._source_routed_command(self._handle_langfuse),
+        ))
+        app.add_handler(CommandHandler(
             "ps", self._source_routed_command(self._handle_ps),
         ))
         app.add_handler(CommandHandler(

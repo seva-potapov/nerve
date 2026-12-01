@@ -38,6 +38,7 @@ export const BUILTIN_COMMANDS: SlashCommand[] = [
   { name: 'retry', args: '', help: 'Send your last message again' },
   { name: 'model', args: '[name]', help: "Show or set this session's model" },
   { name: 'effort', args: '[level]', help: "Show or set this session's reasoning effort" },
+  { name: 'langfuse', args: '[on or off]', help: 'Show whether Langfuse traces this session, or turn it on or off' },
   { name: 'ps', args: '', help: "List and stop this session's agents and processes" },
   { name: 'star', args: '', help: 'Keep this session from closing when idle' },
   { name: 'unstar', args: '', help: 'Let this session close when idle again' },

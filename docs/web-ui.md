@@ -124,6 +124,7 @@ The composer takes the same commands as the Telegram bot, so the chat can be dri
 | `/retry` | Sends your last message in this chat again (not while a turn runs). |
 | `/ps` | Opens the agents panel, which lists the chat's agents and processes with their stop buttons. |
 | `/effort [level]` | Sets this chat's effort (as the effort menu); without a level, says the current one and the levels. |
+| `/langfuse [on\|off]` | Turns Langfuse tracing of this chat on, from its next turn, or off, at once (as the header's **Langfuse** switch, with `langfuse.sessions: opt_in`); without an argument, says whether Langfuse traces it, in a dialog. |
 | `/model [name]` | Switches this chat's model (as the model menu): an id, a menu name (`Opus 4.5`, `opus-4.5`) or the unique start of one (`haiku`). A name that fits more than one model lists them; without a name, says the current model and the others. |
 | `/help` | Opens the keyboard shortcuts (`Cmd/Ctrl + /`), which list the commands too. |
 

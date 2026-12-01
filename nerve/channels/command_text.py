@@ -142,6 +142,42 @@ def status_text(info: dict[str, Any], tz: str | None = None) -> str:
     return "\n".join(lines)
 
 
+# The answers of /langfuse that do not depend on the session's switch.
+LANGFUSE_DISABLED = (
+    "Langfuse is not enabled on this Nerve: it has no keys, or the host refused them."
+)
+LANGFUSE_CODEX = "Langfuse traces Claude sessions only; this is a Codex chat."
+LANGFUSE_EVERY_SESSION = (
+    "Langfuse traces every session here (langfuse.sessions: all), so there is no switch to turn."
+)
+LANGFUSE_USAGE = "Use /langfuse, /langfuse on or /langfuse off."
+
+
+def langfuse_text(info: dict[str, Any]) -> str:
+    """The ``/langfuse`` answer: whether Langfuse traces this session."""
+    if not info.get("enabled"):
+        return LANGFUSE_DISABLED
+    if info.get("codex"):
+        return LANGFUSE_CODEX
+    link = f"\nIts traces: {info['url']}" if info.get("url") else ""
+    if info.get("mode") != "opt_in":
+        return LANGFUSE_EVERY_SESSION + link
+    if info.get("traced"):
+        return "Langfuse tracing is on for this session. /langfuse off stops sending it." + link
+    return (
+        "Langfuse tracing is off for this session: nothing of it is sent. "
+        "/langfuse on traces it from its next turn."
+    )
+
+
+def langfuse_switch_text(enabled: bool) -> str:
+    """The ``/langfuse on|off`` answer once the switch is turned: on applies
+    from the session's next turn, off at once."""
+    if enabled:
+        return "Langfuse tracing is on for this session, from its next turn."
+    return "Langfuse tracing is off for this session: spans that end from now on are dropped."
+
+
 def cost_text(info: dict[str, Any]) -> str:
     """The ``/cost`` answer for one session."""
     turns = int(info.get("turns") or 0)

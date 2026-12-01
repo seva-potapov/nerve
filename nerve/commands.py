@@ -50,6 +50,10 @@ COMMANDS: tuple[ChatCommand, ...] = (
     ChatCommand("retry", "", "Send your last message again", _BOTH),
     ChatCommand("model", "[name]", "Show or set this session's model", _BOTH),
     ChatCommand("effort", "[level]", "Show or set this session's reasoning effort", _BOTH),
+    ChatCommand(
+        "langfuse", "[on or off]",
+        "Show whether Langfuse traces this session, or turn it on or off", _BOTH,
+    ),
     ChatCommand("ps", "", "List and stop this session's agents and processes", _BOTH),
     ChatCommand("files", "", "Get the files this session wrote", (TELEGRAM,)),
     ChatCommand("file", "[path]", "Get a workspace file, or browse a folder", (TELEGRAM,)),
