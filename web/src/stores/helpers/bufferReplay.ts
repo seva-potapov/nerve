@@ -1,6 +1,7 @@
 import type { WSMessage } from '../../api/websocket';
 import type { ChatMessage, MessageBlock, PanelTab, AgentStatus } from '../../types/chat';
 import { extractResultText } from '../../utils/extractResultText';
+import { compactBlock } from '../../utils/hydrateMessage';
 import { mcpAppRef, mcpAppResult } from '../../utils/mcpAppFields';
 import type { TodoItem, CCTask } from '../chatStore';
 import {
@@ -99,6 +100,10 @@ export function applyStreamEvent(blocks: MessageBlock[], event: WSMessage): Mess
         to: event.to_model,
         downgrade: event.downgrade,
       });
+      break;
+    }
+    case 'compact': {
+      result.push(compactBlock(event));
       break;
     }
   }

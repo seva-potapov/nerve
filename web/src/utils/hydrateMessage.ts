@@ -1,4 +1,4 @@
-import type { ChatMessage, MessageBlock } from '../types/chat';
+import type { ChatMessage, CompactBlockData, MessageBlock } from '../types/chat';
 import { mcpAppFields } from './mcpAppFields';
 import { parseTimestamp } from './dateGroups';
 
@@ -11,6 +11,20 @@ function storedTime(value: unknown): string | undefined {
   if (typeof value !== 'string' || value.includes('T')) return value as string | undefined;
   const date = parseTimestamp(value);
   return Number.isNaN(date.getTime()) ? value : date.toISOString();
+}
+
+/** A `compact` block from a stored row or a `compact` event: the figures
+ *  and the uuid, with anything that is not of its type left out. */
+export function compactBlock(b: Record<string, unknown>): CompactBlockData {
+  const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+  return {
+    type: 'compact',
+    trigger: typeof b.trigger === 'string' && b.trigger ? b.trigger : null,
+    pre_tokens: num(b.pre_tokens),
+    post_tokens: num(b.post_tokens),
+    duration_ms: num(b.duration_ms),
+    uuid: typeof b.uuid === 'string' && b.uuid ? b.uuid : null,
+  };
 }
 
 export function hydrateMessage(raw: any): ChatMessage {
@@ -101,6 +115,9 @@ export function hydrateMessage(raw: any): ChatMessage {
     }
     if (b.type === 'model_change') {
       return { type: 'model_change' as const, from: b.from, to: b.to || '', downgrade: b.downgrade };
+    }
+    if (b.type === 'compact') {
+      return compactBlock(b);
     }
     // Default: text
     return { type: 'text' as const, content: b.content || '' };

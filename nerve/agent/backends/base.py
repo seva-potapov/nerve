@@ -285,6 +285,17 @@ class AgentBackend(Protocol):
         """
         ...
 
+    def transcript_path(self, native_id: str, cwd: str) -> str | None:
+        """The file in which the runtime keeps the conversation *native_id*,
+        or None when this host has none.
+
+        Optional: only the Claude runtime writes a transcript that Nerve
+        reads (the summaries of compactions). The engine takes a backend
+        without it to have none. Reads files, so the engine calls it in a
+        thread.
+        """
+        ...
+
     def excluded_tools(self) -> set[str]:
         """Nerve-registry tool names NOT to expose for this backend.
 

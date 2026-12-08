@@ -664,6 +664,11 @@ class ClaudeBackend:
             )
             return True
 
+    def transcript_path(self, native_id: str, cwd: str) -> str | None:
+        """The CLI transcript of the conversation *native_id*, or None when
+        this filesystem has none. Reads the file system only."""
+        return self._history_file(native_id, cwd)
+
     def _history_file(self, native_id: str, cwd: str) -> str | None:
         """Return the path of the conversation .jsonl of *native_id*, or
         None when this filesystem has none (see

@@ -27,6 +27,17 @@ export function AssistantMessage({ message, actions }: {
       </div>
     );
   }
+  // The stored divider of a Compact: a message with nothing but the divider,
+  // shown as the divider alone (no avatar, no actions).
+  if (message.blocks.length > 0 && message.blocks.every(b => b.type === 'compact')) {
+    return (
+      <div className="py-1 px-5" data-role="compact-marker">
+        <div className="max-w-[var(--chat-width)] mx-auto">
+          <BlockRenderer blocks={message.blocks} />
+        </div>
+      </div>
+    );
+  }
   return (
     <div className="py-4 px-5 msg-assistant group/msg" data-role="assistant">
       <div className="max-w-[var(--chat-width)] mx-auto relative">

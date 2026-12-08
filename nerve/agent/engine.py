@@ -61,6 +61,7 @@ from nerve.agent.backends import (
 )
 from nerve.agent.backends.events import TurnStatus
 from nerve.agent.cache_policy import resolve_cache_ttl
+from nerve.agent.compact_summary import compact_block, read_compact_summary, valid_compact_id
 from nerve.agent.effort import session_effort
 from nerve.agent.interactive import (
     InteractiveToolHandler,
@@ -447,6 +448,18 @@ class TurnWatch:
     """Latest outcome of a watched session's turns (see ``AgentEngine.watch_turns``)."""
 
     outcome: TurnOutcome | None = None
+
+
+class CompactSummaryError(LookupError):
+    """``AgentEngine.compact_summary`` found no summary. ``code``:
+    ``no_transcript`` (the session has no runtime transcript to read, as a
+    Codex session, or the file is gone) or ``not_found`` (no transcript of
+    the session or of the sessions it was forked from has that compaction).
+    """
+
+    def __init__(self, code: str, message: str) -> None:
+        super().__init__(message)
+        self.code = code
 
 
 class AgentEngine:
@@ -3643,6 +3656,85 @@ class AgentEngine:
             raise CompactError("nothing_to_compact", _NOTHING_TO_COMPACT)
         raise CompactError("failed", f"Compact failed: {outcome.error or 'no detail'}")
 
+    # How many sessions up a fork's chain a summary is looked for.
+    _COMPACT_SUMMARY_MAX_FORK_DEPTH = 8
+
+    async def compact_summary(self, session_id: str, compact_id: str) -> dict[str, Any]:
+        """The summary that the compaction ``compact_id`` (the ``uuid`` of a
+        ``compact`` block) put in place of the conversation, read from the
+        runtime's transcript: ``uuid``, ``summary``, ``trigger``,
+        ``pre_tokens``, ``post_tokens``, ``duration_ms``, ``timestamp``.
+
+        A fork shows its parent's dividers, and the parent's transcript has
+        them: the fork's own transcript is read first, then the conversation
+        it was forked from, then each parent session's.
+
+        Raises:
+            CompactSummaryError: see its ``code``.
+        """
+        if not valid_compact_id(compact_id):
+            raise CompactSummaryError("not_found", "No such compaction.")
+        session = await self.db.get_session(session_id)
+        candidates: list[tuple[AgentBackend, str, str]] = []
+        seen_sessions: set[str] = set()
+        seen_native: set[str] = set()
+        while session and session["id"] not in seen_sessions and (
+            len(seen_sessions) <= self._COMPACT_SUMMARY_MAX_FORK_DEPTH
+        ):
+            seen_sessions.add(session["id"])
+            try:
+                backend = self._backend_for(session, session.get("source") or "")
+            except RuntimeError:
+                backend = None
+            if backend is not None and getattr(backend, "transcript_path", None):
+                cwd = self._session_cwd(session)
+                for native_id in (
+                    session.get("sdk_session_id"), session.get("fork_source_native_id"),
+                ):
+                    if native_id and native_id not in seen_native:
+                        seen_native.add(native_id)
+                        candidates.append((backend, native_id, cwd))
+            parent = session.get("parent_session_id")
+            session = await self.db.get_session(parent) if parent else None
+
+        def _read() -> dict[str, Any] | None:
+            for backend, native_id, cwd in candidates:
+                path = backend.transcript_path(native_id, cwd)
+                if not path:
+                    continue
+                try:
+                    found = read_compact_summary(path, compact_id)
+                except OSError as e:  # gone or unreadable since the lookup
+                    logger.info("Compact summary: cannot read %s: %s", path, e)
+                    continue
+                if found is not None:
+                    return found
+            return None
+
+        found = await asyncio.to_thread(_read)
+        if found is not None:
+            return found
+        has_transcript = await asyncio.to_thread(
+            lambda: any(b.transcript_path(n, c) for b, n, c in candidates),
+        )
+        if not has_transcript:
+            raise CompactSummaryError(
+                "no_transcript", "This session has no runtime transcript to read the summary from.",
+            )
+        raise CompactSummaryError("not_found", "The transcript has no such compaction.")
+
+    def _session_cwd(self, session: dict | None) -> str:
+        """The working directory of a session's runtime."""
+        try:
+            meta = json.loads((session or {}).get("metadata") or "{}")
+        except (TypeError, ValueError):
+            meta = {}
+        if not isinstance(meta, dict):
+            meta = {}
+        return str(
+            (session or {}).get("cwd") or meta.get("codex_cwd") or self.config.workspace
+        )
+
     async def resume_enrolled_sessions(self) -> int:
         """Re-drive sessions enrolled via ``nerve restart --resume`` on startup.
 
@@ -4109,6 +4201,11 @@ class AgentEngine:
             st.last_model = event.model
             await self._track_serving_model(session_id, event.model, st)
 
+        elif isinstance(event, SystemEvent) and event.subtype == _COMPACT_BOUNDARY:
+            # The runtime compacted the conversation within this turn (near
+            # the context limit): a divider at this place in the turn.
+            await self._note_compaction(session_id, event, st)
+
         elif isinstance(event, SystemEvent):
             # Task lifecycle events (task_started/task_updated/
             # task_notification) drive the background-task chips in the UI.
@@ -4131,6 +4228,26 @@ class AgentEngine:
             return True
 
         return False
+
+    async def _note_compaction(
+        self, session_id: str, event: SystemEvent, st: _TurnState,
+    ) -> bool:
+        """Add the ``compact`` block of a ``compact_boundary`` frame to the
+        turn and broadcast it as a ``compact`` event. A sub-agent's own
+        compaction is not the conversation's: nothing is added. Returns
+        whether the block was added."""
+        block = compact_block(event.data or {})
+        if block is None:
+            return False
+        st.ordered_blocks.append(block)
+        await broadcaster.broadcast(session_id, {
+            **block, "session_id": session_id,
+        })
+        logger.info(
+            "Session %s compacted (%s): %s -> %s tokens",
+            session_id, block["trigger"], block["pre_tokens"], block["post_tokens"],
+        )
+        return True
 
     @staticmethod
     def _record_turn_result(event: TurnCompleted, st: _TurnState) -> None:
@@ -4988,7 +5105,9 @@ class AgentEngine:
     async def _compact_inner(self, session_id: str, channel: str | None) -> TurnResult:
         """The compact turn of :meth:`compact_session`, framed by
         :meth:`_run_locked`. It ends like a turn of a message (cost, usage,
-        ``done``, idle timer) but stores no message."""
+        ``done``, idle timer). When the runtime compacted, it stores one
+        assistant message with no text and the ``compact`` block, so the
+        divider stays in the chat; otherwise it stores no message."""
         client = self.sessions.get_client(session_id)
         if client is None:
             return TurnResult("", TurnOutcome("failed", "the session has no live client"))
@@ -5004,7 +5123,8 @@ class AgentEngine:
             await client.start_compact()
             async for event in client.receive_turn():
                 if isinstance(event, SystemEvent) and event.subtype == _COMPACT_BOUNDARY:
-                    compacted = True
+                    if await self._note_compaction(session_id, event, st):
+                        compacted = True
                 elif isinstance(event, TurnCompleted):
                     self._record_turn_result(event, st)
                     break
@@ -5034,7 +5154,12 @@ class AgentEngine:
                 st.result_meta["context_window"] = context["max_tokens"]
         if st.status == "completed" and not compacted:
             st.status, st.error = "failed", _NOTHING_TO_COMPACT
-        outcome = await self._finalize_turn(session_id, st, channel, persist_message=False)
+        # The marker completes no native turn of its own: the client keeps the
+        # last turn's entry, and a fork anchored on it would claim that turn.
+        st.native_turn_id = None
+        outcome = await self._finalize_turn(
+            session_id, st, channel, persist_message=compacted,
+        )
         return TurnResult("", outcome)
 
     async def _run_inner(
@@ -5768,6 +5893,14 @@ class AgentEngine:
                                 tentative_deadline = (
                                     loop.time() + first_content_timeout
                                 )
+                            continue
+                        if event.subtype == _COMPACT_BOUNDARY:
+                            # The runtime compacted inside this turn:
+                            # main-chain work, so the turn is the
+                            # orchestrator's. Nothing open: not shown.
+                            if st is not None:
+                                await _frame()
+                                await self._note_compaction(session_id, event, st)
                             continue
                         # Task lifecycle events — chips only.
                         await self._handle_system_event(session_id, event)

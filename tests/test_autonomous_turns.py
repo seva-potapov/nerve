@@ -501,6 +501,90 @@ async def test_drain_processes_full_autonomous_turn():
     assert client.buffer_used() == 0
 
 
+def _compact_boundary(**extra) -> dict:
+    return _sys_msg(
+        "compact_boundary", uuid="cb-1",
+        compact_metadata={"trigger": "auto", "pre_tokens": 991000,
+                          "post_tokens": 25000, "duration_ms": 33000},
+        **extra,
+    )
+
+
+_COMPACT_BLOCK = {
+    "type": "compact", "trigger": "auto", "pre_tokens": 991000,
+    "post_tokens": 25000, "duration_ms": 33000, "uuid": "cb-1",
+}
+
+
+async def _drain_with_events(engine, items):
+    """Drain ``items`` as one framed autonomous turn; the turns finalized and
+    the events broadcast."""
+    client = _fake_client(_FakeStream(items))
+    finalized = _patch_finalize(engine)
+    events: list[dict] = []
+    with patch("nerve.agent.engine.broadcaster") as bc:
+        bc.broadcast = AsyncMock(side_effect=lambda sid, m: events.append(m))
+        bc.broadcast_token = AsyncMock()
+        bc.is_buffering = lambda sid: False
+        bc.start_buffering = lambda sid: None
+        bc.stop_buffering = lambda sid: []
+        bc.mark_turn_open = lambda sid: None
+        bc.is_turn_open = lambda sid: False
+        engine.sessions = _framing_sessions()
+        await engine._drain_pending_messages(
+            "s1", client, "web", None, manage_framing=True,
+        )
+    return finalized, events
+
+
+@pytest.mark.asyncio
+async def test_drain_keeps_a_compaction_at_its_place_in_the_turn():
+    """The runtime compacts inside an autonomous turn (near the context
+    limit): the divider is stored between the text around it, and shown."""
+    finalized, events = await _drain_with_events(_make_engine(), [
+        _sys_msg("init", cwd="/tmp"),
+        _assistant_text("Reading."),
+        _compact_boundary(),
+        _assistant_text("Done."),
+        _result_msg(),
+    ])
+    (st,) = finalized
+    assert st.ordered_blocks[1:] == [
+        {"type": "text", "content": "Reading."}, _COMPACT_BLOCK,
+        {"type": "text", "content": "Done."},
+    ]
+    assert [e for e in events if e.get("type") == "compact"] == [
+        {**_COMPACT_BLOCK, "session_id": "s1"},
+    ]
+
+
+@pytest.mark.asyncio
+async def test_drain_a_turn_that_only_compacts_is_framed_and_stored():
+    finalized, events = await _drain_with_events(_make_engine(), [
+        _sys_msg("init", cwd="/tmp"),
+        _compact_boundary(),
+        _result_msg(),
+    ])
+    (st,) = finalized
+    assert st.ordered_blocks[1:] == [_COMPACT_BLOCK]
+    assert st.recorded_persist_message is True
+    types = [e.get("type") for e in events]
+    assert types.index("auto_turn") < types.index("compact")
+
+
+@pytest.mark.asyncio
+async def test_drain_ignores_a_sub_agents_compaction():
+    finalized, events = await _drain_with_events(_make_engine(), [
+        _sys_msg("init", cwd="/tmp"),
+        _compact_boundary(parent_tool_use_id="toolu_A"),
+        _assistant_text("Done."),
+        _result_msg(),
+    ])
+    (st,) = finalized
+    assert st.ordered_blocks[1:] == [{"type": "text", "content": "Done."}]
+    assert not [e for e in events if e.get("type") == "compact"]
+
+
 @pytest.mark.asyncio
 async def test_drain_standalone_task_events_do_not_open_turn():
     """Task events with no following turn: chips update, no turn framing."""

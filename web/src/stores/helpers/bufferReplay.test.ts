@@ -70,6 +70,22 @@ describe('buffer replay', () => {
     expect('mcpAppResult' in blocks[1]).toBe(false);
   });
 
+  it('replays a compaction as its divider, at its place in the turn', () => {
+    const compact: WSMessage = {
+      type: 'compact', session_id: SID, trigger: 'auto', pre_tokens: 991000,
+      post_tokens: 25000, duration_ms: 33000, uuid: 'cb-1',
+    };
+    expect(replay([
+      { type: 'token', session_id: SID, content: 'Reading.' },
+      compact,
+      { type: 'token', session_id: SID, content: 'Done.' },
+    ])).toEqual([
+      { type: 'text', content: 'Reading.' },
+      { type: 'compact', trigger: 'auto', pre_tokens: 991000, post_tokens: 25000, duration_ms: 33000, uuid: 'cb-1' },
+      { type: 'text', content: 'Done.' },
+    ]);
+  });
+
   it('keeps what triggered an autonomous turn', () => {
     const trigger: AutoTurnTrigger = { agent_id: 'ag_000000000001', label: 'build-chart', kind: 'agent', status: 'completed' };
 

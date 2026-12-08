@@ -107,6 +107,20 @@ export interface ModelChangeBlockData {
   downgrade?: boolean;
 }
 
+/** Divider where the runtime compacted the conversation: by itself near the
+ *  context limit (trigger `auto`) or for Compact (`manual`). `uuid` names the
+ *  compaction; its summary is fetched only when asked for
+ *  (`GET /api/sessions/{id}/compactions/{uuid}/summary`). Any figure the
+ *  runtime did not report is absent. */
+export interface CompactBlockData {
+  type: 'compact';
+  trigger?: string | null;
+  pre_tokens?: number | null;
+  post_tokens?: number | null;
+  duration_ms?: number | null;
+  uuid?: string | null;
+}
+
 /** A decision of the organization's skills library on a proposal of this
  *  session, written into the transcript by Nerve. Every field is plain text:
  *  the comment comes from a person who reviewed the proposal. */
@@ -121,7 +135,7 @@ export interface LibraryDecisionBlockData {
   decided_at?: string;
 }
 
-export type MessageBlock = ThinkingBlockData | TextBlockData | ToolCallBlockData | ImageBlockData | FileBlockData | WakeupBlockData | AutoTurnBlockData | ModelChangeBlockData | LibraryDecisionBlockData;
+export type MessageBlock = ThinkingBlockData | TextBlockData | ToolCallBlockData | ImageBlockData | FileBlockData | WakeupBlockData | AutoTurnBlockData | ModelChangeBlockData | CompactBlockData | LibraryDecisionBlockData;
 
 export interface ChatMessage {
   id?: number;

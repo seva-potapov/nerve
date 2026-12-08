@@ -22,6 +22,20 @@ describe('hydrateMessage', () => {
     }
   });
 
+  it('keeps the figures and the id of a compaction, and nothing else', () => {
+    const message = hydrateMessage({
+      id: 9, role: 'assistant', content: '',
+      blocks: [
+        { type: 'compact', trigger: 'auto', pre_tokens: 991000, post_tokens: 25000, duration_ms: 33000, uuid: 'cb-1', summary: 'never stored' },
+        { type: 'compact', trigger: 7, pre_tokens: '9', uuid: '' },
+      ],
+    });
+    expect(message.blocks).toEqual([
+      { type: 'compact', trigger: 'auto', pre_tokens: 991000, post_tokens: 25000, duration_ms: 33000, uuid: 'cb-1' },
+      { type: 'compact', trigger: null, pre_tokens: null, post_tokens: null, duration_ms: null, uuid: null },
+    ]);
+  });
+
   it('keeps the session a stored row is part of, and names none where the row names none', () => {
     expect(hydrateMessage({ id: 1, role: 'assistant', session_id: 'chat-a', blocks: [] }).session_id).toBe('chat-a');
     expect(hydrateMessage({ id: 2, role: 'user', session_id: 'chat-a', content: 'hi' }).session_id).toBe('chat-a');

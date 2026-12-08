@@ -1,6 +1,7 @@
 import type { WSMessage } from '../../api/websocket';
 import type { MessageBlock } from '../../types/chat';
 import { extractResultText } from '../../utils/extractResultText';
+import { compactBlock } from '../../utils/hydrateMessage';
 import { mcpAppRef, mcpAppResult } from '../../utils/mcpAppFields';
 import type { TodoItem, CCTask } from '../chatStore';
 import {
@@ -162,6 +163,17 @@ export function handleModelChanged(
   // model it names the model that answers now, and back on it, the session's
   // own again.
   set({ streamingBlocks: blocks, servingModel: msg.downgrade ? msg.to_model : null });
+}
+
+export function handleCompact(
+  msg: Extract<WSMessage, { type: 'compact' }>,
+  get: Get,
+  set: Set,
+): void {
+  // The runtime compacted the conversation: a divider at the current stream
+  // position. The backend stores the same block, so it survives reload; the
+  // summary itself is fetched only when the divider asks for it.
+  set({ streamingBlocks: [...get().streamingBlocks, compactBlock(msg)], isStreaming: true });
 }
 
 export function handleAutoTurn(

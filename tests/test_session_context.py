@@ -175,13 +175,15 @@ def _compact_frames() -> list:
         ev.SystemEvent("status", {"status": "compacting"}),
         ev.SystemEvent("status", {"status": None, "compact_result": "success"}),
         ev.SystemEvent("init", {}),
-        ev.SystemEvent("compact_boundary", {"compact_metadata": {
+        ev.SystemEvent("compact_boundary", {"uuid": "cb-1", "compact_metadata": {
             "trigger": "manual", "pre_tokens": 35177, "post_tokens": 2300,
         }}),
         # The CLI reports zero usage and its cumulative cost for a compact.
+        # The client keeps the last entry of the turn before (a compact turn
+        # has none of its own) and reports it as the native turn.
         ev.TurnCompleted(
-            native_session_id="native-1", usage=ev.NormalizedUsage(),
-            total_cost_usd=0.3564, num_turns=0,
+            native_session_id="native-1", native_turn_id="entry-of-the-turn-before",
+            usage=ev.NormalizedUsage(), total_cost_usd=0.3564, num_turns=0,
         ),
     ]
 
@@ -326,8 +328,17 @@ async def test_compact_runs_as_a_turn_and_returns_the_new_context(api):
     assert session["total_cost_usd"] == pytest.approx(0.3564)
     assert json.loads(session["metadata"])["_sdk_cumulative_cost"] == pytest.approx(0.3564)
 
-    # Nothing in the transcript.
-    assert await api.db.get_messages(SID) == []
+    # One message with no text holds the divider, live and after a reload.
+    divider = {
+        "type": "compact", "trigger": "manual", "pre_tokens": 35177,
+        "post_tokens": 2300, "duration_ms": None, "uuid": "cb-1",
+    }
+    (message,) = await api.db.get_messages(SID)
+    assert (message["role"], message["content"], message["blocks"]) == ("assistant", "", [divider])
+    assert message["native_turn_id"] is None
+    types = [m["type"] for m in api.sent if m.get("session_id", SID) == SID]
+    assert [m for m in api.sent if m["type"] == "compact"] == [{**divider, "session_id": SID}]
+    assert types.index("compact") < types.index("done")
 
     # One session event names who compacted, for whom.
     (event,) = await _compacted_events(api.db)
@@ -354,6 +365,22 @@ async def test_compact_with_nothing_to_compact_shows_no_reply(api):
     (done,) = [m for m in api.sent if m["type"] == "done"]
     assert done["usage"]["context_tokens"] == BREAKDOWN["total_tokens"]
     assert await _compacted_events(api.db) == []
+
+
+@pytest.mark.asyncio
+async def test_a_sub_agents_compaction_does_not_compact_the_conversation(api):
+    client = _Client([
+        ev.SystemEvent("compact_boundary", {
+            "uuid": "cb-9", "parent_tool_use_id": "toolu_A",
+            "compact_metadata": {"trigger": "auto", "pre_tokens": 9, "post_tokens": 1},
+        }),
+        ev.TurnCompleted(native_session_id="native-1", usage=ev.NormalizedUsage()),
+    ])
+    api.engine.sessions.set_client(SID, client)
+    response = await api.client.post(f"/api/sessions/{SID}/compact")
+    assert _detail(response)["code"] == "nothing_to_compact"
+    assert await api.db.get_messages(SID) == []
+    assert not [m for m in api.sent if m["type"] == "compact"]
 
 
 @pytest.mark.asyncio

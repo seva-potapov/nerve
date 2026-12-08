@@ -1346,10 +1346,15 @@ Response: {
 
 #### `POST /api/sessions/{id}/compact`
 Compact the conversation: the runtime replaces the earlier messages with a
-summary, which frees context. The transcript in Nerve does not change. The
-compact runs as a turn: it takes the session's run lock, the session shows
-as running, and Stop ends it. Its cost and usage are recorded as for any
-turn, with no message. Its usage (the `done` event and the session's last
+summary, which frees context. The transcript in Nerve keeps every message.
+The compact runs as a turn: it takes the session's run lock, the session
+shows as running, and Stop ends it. Its cost and usage are recorded as for
+any turn. When the runtime compacted, the turn broadcasts a `compact` event
+and stores one assistant message with empty `content` whose only block is
+the `compact` divider (see
+[`GET /api/sessions/{id}/compactions/{uuid}/summary`](#get-apisessionsidcompactionsuuidsummary));
+a compact that has nothing to compact or fails before the runtime compacted
+stores no message. Its usage (the `done` event and the session's last
 usage) has `context_tokens`, the context use measured after the compact.
 A compact that compacts records the session event `compacted` with the
 person as actor and cause (see [Session changes](accounts.md#session-changes)).
@@ -1360,6 +1365,35 @@ Errors are `{"detail": {"code": "…", "message": "…"}}`: `404`
 turn runs or waits), `nothing_to_compact` (the runtime has no messages yet;
 its answer is not shown in the chat) or `stopped`; `502` `failed` (the
 runtime reported an error); `503` `not_accepting_turns` (Nerve shuts down).
+
+#### `GET /api/sessions/{id}/compactions/{uuid}/summary`
+The summary that a compaction put in place of the conversation. Every
+compaction of a Claude session, by the runtime itself near the context limit
+(`trigger: "auto"`) or for Compact (`"manual"`), leaves a block in the
+assistant message of its turn, at its place among the other blocks:
+
+```json
+{ "type": "compact", "trigger": "auto", "pre_tokens": 991000, "post_tokens": 25000, "duration_ms": 33000, "uuid": "8f1c…" }
+```
+
+Each figure is `null` when the runtime did not report it. The summary is not
+stored in Nerve: this route reads it from the runtime's transcript when it
+is asked for, without the runtime's fixed preamble. A fork shows its
+parent's dividers: the route reads the fork's own transcript first, then the
+conversation it was forked from and each parent session's. Read-only.
+
+```json
+Response: {
+  "session_id": "a1b2c3d4", "uuid": "8f1c…", "summary": "Summary:\n1. Primary Request and Intent: …",
+  "trigger": "auto", "pre_tokens": 991000, "post_tokens": 25000, "duration_ms": 33000,
+  "timestamp": "2026-12-01T10:00:00.000Z"
+}
+```
+
+Errors are `404` with `{"detail": {"code": "…", "message": "…"}}`:
+`session_not_found`; `no_transcript` (no runtime transcript to read, as for a
+Codex session or a transcript that is gone); `not_found` (no such compaction
+in the transcripts).
 
 ### Modified Files
 
@@ -2962,6 +2996,11 @@ those for another session. Events marked *global* go to every socket.
 
 // A turn fired by a scheduled wakeup starts
 { type: "wakeup", session_id: "main" }
+
+// The runtime compacted the conversation (by itself near the context limit,
+// or for Compact): the figures of the divider block stored with the turn,
+// never the summary (GET /api/sessions/{id}/compactions/{uuid}/summary)
+{ type: "compact", session_id: "main", trigger: "auto" | "manual" | null, pre_tokens: 991000, post_tokens: 25000, duration_ms: 33000, uuid: "8f1c…" }
 
 // Another client of this session sent a message (the sender sees its own
 // optimistically; actor_id is who sent it, matching the stored row)

@@ -200,16 +200,18 @@ class MessageStore:
         return copied
 
     async def get_title_context(self, session_id: str) -> tuple[str, str]:
-        """The session's own first user message and last assistant message;
-        a fork's copies of its parent's messages are skipped."""
+        """The session's own first user message and last assistant message
+        with text; a fork's copies of its parent's messages are skipped, and
+        so is a message with no text (the divider of a compact)."""
         own = (
             "session_id = ? AND role = ?"
             " AND (external_id IS NULL OR external_id NOT LIKE 'forkcopy:%')"
         )
         texts: list[str] = []
         for role, order in (("user", "ASC"), ("assistant", "DESC")):
+            with_text = " AND content != ''" if role == "assistant" else ""
             async with self.db.execute(
-                f"SELECT content FROM messages WHERE {own} ORDER BY id {order} LIMIT 1",
+                f"SELECT content FROM messages WHERE {own}{with_text} ORDER BY id {order} LIMIT 1",
                 (session_id, role),
             ) as cursor:
                 row = await cursor.fetchone()

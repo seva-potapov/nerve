@@ -127,6 +127,45 @@ describe('stream delta batching', () => {
   });
 });
 
+describe('compactions', () => {
+  const compact: WSMessage = {
+    type: 'compact', session_id: 's1', trigger: 'auto', pre_tokens: 991000,
+    post_tokens: 25000, duration_ms: 33000, uuid: 'cb-1',
+  };
+  const divider = {
+    type: 'compact', trigger: 'auto', pre_tokens: 991000, post_tokens: 25000, duration_ms: 33000, uuid: 'cb-1',
+  };
+
+  it('puts the divider at its place in the turn, and keeps it in the stored reply', () => {
+    send(token('Reading.'));
+    send(compact);
+    send(token('Done.'));
+    runFrame();
+    expect(useChatStore.getState().streamingBlocks).toEqual([
+      { type: 'text', content: 'Reading.' }, divider, { type: 'text', content: 'Done.' },
+    ]);
+
+    send({ type: 'done', session_id: 's1' });
+    const last = useChatStore.getState().messages.at(-1)!;
+    expect(last.blocks).toEqual([{ type: 'text', content: 'Reading.' }, divider, { type: 'text', content: 'Done.' }]);
+  });
+
+  it('leaves the divider of a Compact as a message of its own', () => {
+    useChatStore.setState({ isStreaming: false, messages: [] });
+    send(compact);
+    expect(useChatStore.getState().isStreaming).toBe(true);
+    send({ type: 'done', session_id: 's1' });
+    expect(useChatStore.getState().messages).toEqual([
+      expect.objectContaining({ role: 'assistant', blocks: [divider] }),
+    ]);
+  });
+
+  it('ignores a compaction of another chat', () => {
+    send({ ...compact, session_id: 's2' });
+    expect(useChatStore.getState().streamingBlocks).toEqual([]);
+  });
+});
+
 describe('agent spawns and subagent events', () => {
   const agentInput = { description: 'Build the API', subagent_type: 'general-purpose', prompt: 'Build it', run_in_background: true };
 

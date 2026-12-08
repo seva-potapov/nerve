@@ -1260,6 +1260,21 @@ export interface SessionContext {
 }
 
 /**
+ * `GET /api/sessions/{id}/compactions/{uuid}/summary`: what a compaction put
+ * in place of the conversation, without the runtime's fixed preamble.
+ */
+export interface CompactSummary {
+  session_id: string;
+  uuid: string;
+  summary: string;
+  trigger: string | null;
+  pre_tokens: number | null;
+  post_tokens: number | null;
+  duration_ms: number | null;
+  timestamp: string | null;
+}
+
+/**
  * `GET /health` — not under `/api`, unauthenticated, and deliberately a raw
  * `fetch`: during a restart it answers with connection errors and 5xx, and
  * none of those may reach the 401 handler or the hosted re-entry path.
@@ -1687,6 +1702,12 @@ export const api = {
   /** Runs as a turn; answers with the context measured after it. */
   compactSession: (id: string) =>
     request<SessionContext>(`/sessions/${encodeURIComponent(id)}/compact`, { method: 'POST' }),
+  /** The summary a compaction put in place of the conversation, read from the
+   *  runtime's transcript (404 `no_transcript` / `not_found`). */
+  getCompactSummary: (id: string, compactId: string) =>
+    request<CompactSummary>(
+      `/sessions/${encodeURIComponent(id)}/compactions/${encodeURIComponent(compactId)}/summary`,
+    ),
 
   // Agents — the subagent / background-task records of one session, their
   // transcripts and output, scoped stops, and the server-visible turn queue.

@@ -1,5 +1,5 @@
-"""Context routes: what fills a session's context window, and Compact (see
-``docs/api.md``).
+"""Context routes: what fills a session's context window, Compact, and the
+summary of a compaction (see ``docs/api.md``).
 
 Errors are ``{"detail": {"code": ..., "message": ...}}``, so clients branch
 on ``code``.
@@ -12,7 +12,7 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException
 
-from nerve.agent.engine import CompactError, NotAcceptingTurnsError
+from nerve.agent.engine import CompactError, CompactSummaryError, NotAcceptingTurnsError
 from nerve.gateway.auth import require_auth
 from nerve.gateway.routes._deps import get_deps
 from nerve.identity import Actor
@@ -85,3 +85,19 @@ async def compact(session_id: str, actor: Actor = Depends(require_auth)):
     except NotAcceptingTurnsError as e:
         raise _error(503, "not_accepting_turns", str(e)) from e
     return await _context_view(deps, session_id)
+
+
+@router.get("/api/sessions/{session_id}/compactions/{compact_id}/summary")
+async def get_compact_summary(
+    session_id: str, compact_id: str, actor: Actor = Depends(require_auth),
+):
+    """The summary that a compaction of the session (the ``uuid`` of its
+    ``compact`` block) put in place of the conversation, read from the
+    runtime's transcript when asked for. Read-only."""
+    deps = get_deps()
+    await _require_session(deps, session_id)
+    try:
+        found = await deps.engine.compact_summary(session_id, compact_id)
+    except CompactSummaryError as e:
+        raise _error(404, e.code, str(e)) from e
+    return {"session_id": session_id, **found}

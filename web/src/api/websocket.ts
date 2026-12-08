@@ -85,6 +85,9 @@ export type WSMessage =
   // `triggers` names the agents whose settling started the turn (`more` counts the rest).
   | { type: 'auto_turn'; session_id: string; triggers?: AutoTurnTrigger[]; more?: number }
   | { type: 'model_changed'; session_id: string; from_model: string; to_model: string; downgrade: boolean }
+  // The runtime compacted the conversation (by itself or for Compact): the
+  // divider's figures and the compaction's uuid, never the summary.
+  | { type: 'compact'; session_id: string; trigger?: string | null; pre_tokens?: number | null; post_tokens?: number | null; duration_ms?: number | null; uuid?: string | null }
   | { type: 'pong' }
   // Agent roster, per-agent transcript stream, turn queue, sidebar counts.
   | AgentWSMessage;
