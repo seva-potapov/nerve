@@ -19,13 +19,16 @@ export function prefillComposer(text: string): void {
   useAgentStore.getState().prefillComposer(text, 'append');
 }
 
-/** Move focus to the message box. */
+/** Move focus to the message box, showing it when it was hidden. */
 export function focusComposer(): void {
-  const covered = useChatStore.getState().panelVisible && isMobileViewport();
+  const chat = useChatStore.getState();
+  const covered = chat.panelVisible && isMobileViewport();
+  const hidden = chat.composerHidden;
   uncoverChat();
+  chat.showComposer();
   const focus = () => document.getElementById('nerve-chat-input')?.focus();
-  // The column stops being inert on the next render.
-  if (covered) setTimeout(focus, 0);
+  // The column stops being inert, and a hidden box shows, on the next render.
+  if (covered || hidden) setTimeout(focus, 0);
   else focus();
 }
 

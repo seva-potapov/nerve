@@ -10,6 +10,8 @@ import { MoreHorizontal, LogOut, Settings, X } from '../ui/icons';
 import { useSetupStore } from '../../stores/setupStore';
 import { ThemeToggle } from './ThemeToggle';
 import { NAV_ITEMS, PRIMARY_PATHS, visibleNavItems, type NavItem } from './navItems';
+import { useChatStore } from '../../stores/chatStore';
+import { COMPOSER_REGION_ID, pressChatOnChatPage } from '../Chat/composerToggle';
 
 /**
  * Phone navigation: four primary destinations plus More, pinned to the bottom.
@@ -35,6 +37,7 @@ export function BottomNav() {
   // checklist read answers, without waiting for another re-render.
   const setupKnown = useSetupStore(s => s.state !== null);
   const [moreOpen, setMoreOpen] = useState(false);
+  const composerHidden = useChatStore(s => s.composerHidden);
 
   useEffect(() => {
     loadNotifications();
@@ -73,6 +76,8 @@ export function BottomNav() {
         {primary.map(({ path, icon: Icon, label }) => {
           const active = location.pathname.startsWith(path);
           const isNotifs = path === '/notifications';
+          // On the chat page, Chat shows and hides the message box (NavRail).
+          const composerToggle = path === '/chat' && active;
           return (
             // Native, like the nav rail's cells and for the same reason: a tab
             // bar cell is a flexed column of glyph-over-label whose geometry is
@@ -81,8 +86,10 @@ export function BottomNav() {
             // destination looks like. See NavRail for the ordering detail.
             <button
               key={path}
-              onClick={() => go(path)}
+              onClick={() => (composerToggle ? pressChatOnChatPage() : go(path))}
               aria-current={active ? 'page' : undefined}
+              aria-expanded={composerToggle ? !composerHidden : undefined}
+              aria-controls={composerToggle ? COMPOSER_REGION_ID : undefined}
               // min-h-14 keeps every target at/above the ~44px touch minimum.
               className={`relative flex min-h-14 flex-1 cursor-pointer flex-col items-center justify-center gap-0.5 transition-colors ${
                 active ? 'text-accent' : 'text-text-dim'

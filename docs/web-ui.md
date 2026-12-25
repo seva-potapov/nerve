@@ -73,6 +73,8 @@ web/src/
 
 The sidebar is collapsible (toggle in header, persists via localStorage). The side panel holds the Agents roster, one tab per opened agent, plan and workflow tabs, the modified files and the session's tasks; it opens when you open something in it (spawning an agent opens nothing by itself). Panel is resizable via drag handle (width persists in localStorage). Toggle with `Cmd/Ctrl + \`.
 
+On the chat page, **Chat** in the nav rail (or the bottom bar) hides the message box, to read more of the chat, and shows it again; the choice persists via localStorage. What the box holds stays while it is hidden. It comes back by itself for a quote, Follow up… or Relaunch…, a queued message taken back, a new chat, and the Focus message input shortcut. On a phone with the side panel over the chat, **Chat** brings the chat back. From any other page, **Chat** opens the chat page.
+
 On a phone (narrower than 768 px), a bar at the bottom replaces the nav rail: **Inbox**, **Chat**, **Tasks**, **Notifs** (with the count of pending notifications) and **More** (all other pages, Plans included). On the chat page the session list is a drawer over the chat.
 
 The top of the nav rail and the avatar beside each assistant message show the icon of the browser tab (`/favicon.ico`). A hosting gateway that answers `/favicon.ico` itself gives the agent's icon there. Without one, they show the instance's [favicon](config.md#favicon), or the letter N when it has none.

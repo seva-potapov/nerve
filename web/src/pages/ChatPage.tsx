@@ -38,6 +38,7 @@ import { LangfuseControls } from '../components/Chat/LangfuseControls';
 import { ShareDialog } from '../components/Chat/share/ShareDialog';
 import { ShareChatButton, SharedMarker } from '../components/Chat/share/ShareControls';
 import { useChatShares } from '../components/Chat/share/useChatShares';
+import { COMPOSER_REGION_ID } from '../components/Chat/composerToggle';
 import type { ChatMessage, TextBlockData } from '../types/chat';
 
 const STATUS_LABELS: Record<string, string> = {
@@ -126,6 +127,8 @@ function ChatPageView() {
   // The server does not have the session of this address: a link that
   // outlived its session, or a session deleted in another tab.
   const sessionMissing = useChatStore(s => !!s.activeSession && s.missingSession === s.activeSession);
+  // Hidden with the Chat entry of the nav, to read more of the transcript.
+  const composerHidden = useChatStore(s => s.composerHidden);
   const filesPanelActive = useChatStore(s => s.panels.some(p => p.id === 'files-panel'));
   const tasksPanelActive = useChatStore(s => s.panels.some(p => p.id === TASKS_PANEL_ID));
 
@@ -256,8 +259,15 @@ function ChatPageView() {
       section: 'chat',
       allowInInput: true,
       action: () => {
-        const el = document.getElementById('nerve-chat-input');
-        if (el instanceof HTMLTextAreaElement) el.focus();
+        // A hidden message box comes back first; it shows on the next render.
+        const hidden = useChatStore.getState().composerHidden;
+        useChatStore.getState().showComposer();
+        const focus = () => {
+          const el = document.getElementById('nerve-chat-input');
+          if (el instanceof HTMLTextAreaElement) el.focus();
+        };
+        if (hidden) setTimeout(focus, 0);
+        else focus();
       },
     },
     {
@@ -725,9 +735,10 @@ function ChatPageView() {
               waits in the server's queue and runs next. Agents running in the
               background never put it in that state. */}
           {/* No composer in sight for a session that does not exist: a message
-              for it has nowhere to go. It stays mounted, so that what it holds
-              is not lost and it does not start over when it comes back. */}
-          <div className={sessionMissing ? 'hidden' : 'contents'}>
+              for it has nowhere to go. Nor while the person hid it (the Chat
+              entry of the nav). It stays mounted, so that what it holds is
+              not lost and it does not start over when it comes back. */}
+          <div id={COMPOSER_REGION_ID} className={sessionMissing || composerHidden ? 'hidden' : 'contents'}>
             <ChatInput
               onSend={sendMessage}
               onStop={stopSession}

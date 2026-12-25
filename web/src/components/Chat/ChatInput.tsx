@@ -409,6 +409,8 @@ export function ChatInput({ onSend, onStop, isStreaming, disabled, seed = null }
       setInput(next);
       historyIndexRef.current = -1;
       scheduleDraft(activeSession, next);
+      // Text put in a hidden message box would go unseen: show it.
+      useChatStore.getState().showComposer();
       setTimeout(() => {
         const el = textareaRef.current;
         if (!el) return;

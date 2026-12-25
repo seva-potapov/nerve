@@ -11,6 +11,10 @@ import { useSetupStore } from '../../stores/setupStore';
 import { ThemeToggle } from './ThemeToggle';
 import { AgentIcon } from '../AgentIcon';
 import { NAV_ITEMS, visibleNavItems } from './navItems';
+import { useChatStore } from '../../stores/chatStore';
+import {
+  COMPOSER_REGION_ID, HIDE_COMPOSER_LABEL, SHOW_COMPOSER_LABEL, pressChatOnChatPage,
+} from '../Chat/composerToggle';
 
 export function NavRail() {
   const location = useLocation();
@@ -24,6 +28,7 @@ export function NavRail() {
   // read — not on the next unrelated re-render.
   const setupKnown = useSetupStore(s => s.state !== null);
   const setupFinished = useSetupStore(s => s.state?.finished === true);
+  const composerHidden = useChatStore(s => s.composerHidden);
 
   // Load notification count + feature flags on mount
   useEffect(() => {
@@ -47,6 +52,8 @@ export function NavRail() {
         {visibleItems.map(({ path, icon: Icon, label }) => {
           const active = location.pathname.startsWith(path);
           const isNotifs = path === '/notifications';
+          // On the chat page, Chat shows and hides the message box.
+          const composerToggle = path === '/chat' && active;
           return (
             // A native button, not `Button`/`IconButton`: this is a 40×40 cell
             // holding an icon *above* a label, and every `Button` size carries
@@ -59,13 +66,15 @@ export function NavRail() {
             // spelled out, so the two agree on what "current" looks like.
             <button
               key={path}
-              onClick={() => navigate(path)}
+              onClick={() => (composerToggle ? pressChatOnChatPage() : navigate(path))}
+              aria-expanded={composerToggle ? !composerHidden : undefined}
+              aria-controls={composerToggle ? COMPOSER_REGION_ID : undefined}
               className={`relative w-10 h-10 rounded-lg flex flex-col items-center justify-center gap-0.5 cursor-pointer transition-colors
                 ${active
                   ? 'bg-accent/15 text-accent'
                   : 'text-text-dim hover:text-text-muted hover:bg-surface-hover'
                 }`}
-              title={label}
+              title={composerToggle ? (composerHidden ? SHOW_COMPOSER_LABEL : HIDE_COMPOSER_LABEL) : label}
             >
               <Icon size={18} />
               {/* 10px/14px: the label has to clear the 18px glyph inside 40px. */}

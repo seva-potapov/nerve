@@ -30,6 +30,9 @@ import { handleSessionUpdated, handleSessionStatus, handleSessionSwitched, handl
 import { handlePlanUpdate, handleWorkflowProgress } from './handlers/panelHandlers';
 import { handleInteraction, handleInteractionResolved, handlePlanSummary, handleFileChanged, handleNotification, handleNotificationAnswered, handleNotificationExpired, handleNotificationDismissed } from './handlers/auxiliaryHandlers';
 
+/** localStorage key of `composerHidden`. */
+export const COMPOSER_HIDDEN_KEY = 'nerve_composer_hidden';
+
 export interface TodoItem {
   content: string;
   status: 'pending' | 'in_progress' | 'completed';
@@ -421,6 +424,14 @@ interface ChatState {
    * rather than in ChatPage so the global Cmd+K shortcut can open it.
    */
   mobileSidebarOpen: boolean;
+  /**
+   * Whether the message box is out of sight. The Chat entry of the nav shows
+   * and hides it while a chat is open, to read more of the transcript.
+   * Persisted, like `sidebarCollapsed`. Hiding keeps the composer mounted, so
+   * its text, quote cards and attachments stay; anything that puts text into
+   * it, and a new chat, shows it again.
+   */
+  composerHidden: boolean;
 
   // Modified files tracking
   modifiedFiles: ModifiedFileSummary[];
@@ -659,6 +670,10 @@ interface ChatState {
   clearPlanEditRequest: () => void;
   toggleSidebar: () => void;
   setMobileSidebarOpen: (open: boolean) => void;
+  /** Hide the message box when it shows, show it when it is hidden. */
+  toggleComposer: () => void;
+  /** Bring the message box back (no-op when it shows). */
+  showComposer: () => void;
   /** Show/hide the session list, whichever form it takes on this viewport. */
   toggleSessionList: () => void;
   /** Make sure the session list is on screen (Cmd+K, before focusing search). */
@@ -744,6 +759,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
   planEditRequest: null,
   sidebarCollapsed: localStorage.getItem('nerve_sidebar_collapsed') === 'true',
   mobileSidebarOpen: false,
+  composerHidden: localStorage.getItem(COMPOSER_HIDDEN_KEY) === 'true',
   modifiedFiles: [],
   modifiedFilesCount: 0,
   sessionTasks: null,
@@ -772,6 +788,8 @@ export const useChatStore = create<ChatState>((set, get) => ({
     // A random id: the cards of a reload must not share one with a new card.
     const quote = { id: randomUUID(), text, action, instruction: QUOTE_DEFAULTS[action] };
     set(s => ({ quoteDrafts: putQuotes(s.quoteDrafts, sessionId, [...(s.quoteDrafts[sessionId] ?? []), quote]) }));
+    // The card goes into the message box: it has to be in sight.
+    get().showComposer();
   },
   removeQuote: (id: string) => set(s => ({
     quoteDrafts: putQuotes(s.quoteDrafts, s.activeSession, (s.quoteDrafts[s.activeSession] ?? []).filter(q => q.id !== id)),
@@ -965,6 +983,18 @@ export const useChatStore = create<ChatState>((set, get) => ({
   },
 
   setMobileSidebarOpen: (open: boolean) => set({ mobileSidebarOpen: open }),
+
+  toggleComposer: () => {
+    const next = !get().composerHidden;
+    localStorage.setItem(COMPOSER_HIDDEN_KEY, String(next));
+    set({ composerHidden: next });
+  },
+
+  showComposer: () => {
+    if (!get().composerHidden) return;
+    localStorage.setItem(COMPOSER_HIDDEN_KEY, 'false');
+    set({ composerHidden: false });
+  },
 
   // Both entry points below branch on the viewport so that the header button
   // and the keyboard shortcuts stay in agreement — and so neither writes the
@@ -1312,6 +1342,8 @@ export const useChatStore = create<ChatState>((set, get) => ({
     // in: it moves into the new chat, and so do the quote cards. The composer
     // reads a chat's draft when the chat opens, so the text goes into the
     // draft before the switch.
+    // A new chat is for writing in: its message box shows.
+    get().showComposer();
     const from = get().activeSession;
     const missing = !!from && get().missingSession === from;
     const typed = missing ? (get().drafts[from] ?? '') : '';
